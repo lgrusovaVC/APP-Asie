@@ -1,0 +1,45 @@
+# Udržuje Supabase projekt AsiaTrip vzhůru.
+# Free plán Supabase uspí projekt po ~7 dnech bez aktivity v databázi.
+# Tahle akce každé 3 dny přečte jeden řádek z tabulky `flights`
+# (veřejné čtení povoluje supabase-rls.sql), takže se to nestane.
+#
+# Klíč níže je veřejný „publishable“ klíč, stejný jako v config.js —
+# není tajný, chrání ho RLS pravidla.
+
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: '17 6 */3 * *'   # každé 3 dny v 6:17 UTC
+  workflow_dispatch:          # ruční spuštění z karty Actions
+
+permissions:
+  actions: write              # kvůli kroku, který workflow drží zapnutý
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase
+        env:
+          SUPABASE_URL: https://dzebklzdddzpikvzwhaw.supabase.co
+          SUPABASE_KEY: sb_publishable_SE5zblEvbgEsj2ubkYIfEQ_6hM4MtGP
+        run: |
+          code=$(curl -s -o response.json -w '%{http_code}' \
+            "$SUPABASE_URL/rest/v1/flights?select=id&limit=1" \
+            -H "apikey: $SUPABASE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_KEY")
+          echo "HTTP $code"
+          cat response.json; echo
+          if [ "$code" != "200" ]; then
+            echo "::error::Supabase neodpovídá (HTTP $code) — projekt je možná pozastavený, obnov ho v dashboardu."
+            exit 1
+          fi
+
+      # GitHub vypíná plánované akce v repozitáři, kde se 60 dní nic nestalo.
+      # Tento krok workflow znovu „zapne“, aby ping běžel i po skončení cesty.
+      - name: Keep workflow enabled
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/supabase-keepalive.yml/enable" || true
