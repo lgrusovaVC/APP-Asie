@@ -1,7 +1,8 @@
 # Udržuje Supabase projekt AsiaTrip vzhůru.
 # Free plán Supabase uspí projekt po ~7 dnech bez aktivity v databázi.
-# Tahle akce každé 3 dny přečte jeden řádek z tabulky `flights`
+# Tahle akce každý den přečte pár řádků ze všech veřejných tabulek
 # (veřejné čtení povoluje supabase-rls.sql), takže se to nestane.
+# Jeden dotaz za 3 dny Supabase za „dostatečnou aktivitu“ nepovažoval.
 #
 # Klíč níže je veřejný „publishable“ klíč, stejný jako v config.js —
 # není tajný, chrání ho RLS pravidla.
@@ -10,7 +11,7 @@ name: Supabase keep-alive
 
 on:
   schedule:
-    - cron: '17 6 */3 * *'   # každé 3 dny v 6:17 UTC
+    - cron: '17 6 * * *'     # každý den v 6:17 UTC
   workflow_dispatch:          # ruční spuštění z karty Actions
 
 permissions:
@@ -25,14 +26,17 @@ jobs:
           SUPABASE_URL: https://dzebklzdddzpikvzwhaw.supabase.co
           SUPABASE_KEY: sb_publishable_SE5zblEvbgEsj2ubkYIfEQ_6hM4MtGP
         run: |
-          code=$(curl -s -o response.json -w '%{http_code}' \
-            "$SUPABASE_URL/rest/v1/flights?select=id&limit=1" \
-            -H "apikey: $SUPABASE_KEY" \
-            -H "Authorization: Bearer $SUPABASE_KEY")
-          echo "HTTP $code"
-          cat response.json; echo
-          if [ "$code" != "200" ]; then
-            echo "::error::Supabase neodpovídá (HTTP $code) — projekt je možná pozastavený, obnov ho v dashboardu."
+          fail=0
+          for t in flights accommodations activities restaurants transport expenses todos photos; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              "$SUPABASE_URL/rest/v1/$t?select=*&limit=5" \
+              -H "apikey: $SUPABASE_KEY" \
+              -H "Authorization: Bearer $SUPABASE_KEY")
+            echo "$t: HTTP $code"
+            [ "$code" = "200" ] || fail=1
+          done
+          if [ "$fail" != "0" ]; then
+            echo "::error::Supabase neodpovídá správně — projekt je možná pozastavený, obnov ho v dashboardu."
             exit 1
           fi
 
